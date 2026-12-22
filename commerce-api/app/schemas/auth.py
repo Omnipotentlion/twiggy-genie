@@ -96,3 +96,38 @@ class AuthTokenResponse(BaseModel):
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
     user: UserPublic
+
+
+class EvalTokenRequest(BaseModel):
+    """Exact S2.3 evaluation-token request contract."""
+
+    diet: DietType
+    allergens: list[AllergenTag]
+    city: str = Field(min_length=1, max_length=100)
+    budget: int | None = Field(default=None, ge=0)
+
+    @field_validator("city")
+    @classmethod
+    def _normalize_city(cls, v: str) -> str:
+        normalized = " ".join(v.split())
+        if not normalized:
+            raise ValueError("city cannot be empty or whitespace-only.")
+        return normalized
+
+    @field_validator("allergens")
+    @classmethod
+    def _deduplicate_allergens(cls, v: list[AllergenTag]) -> list[AllergenTag]:
+        return list(dict.fromkeys(v))
+
+    @field_validator("budget", mode="before")
+    @classmethod
+    def _reject_bool_budget(cls, v: object) -> object:
+        if isinstance(v, bool):
+            raise ValueError("budget must be a non-negative integer, not a boolean.")
+        return v
+
+
+class EvalTokenResponse(BaseModel):
+    """Exact S2.3 evaluation-token response contract (token only)."""
+
+    token: str

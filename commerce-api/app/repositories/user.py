@@ -59,6 +59,10 @@ class UserRepository:
         )
         user.allergens = [UserAllergen(allergen=a) for a in allergens]
         db.add(user)
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         db.refresh(user)
         return user

@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.user import User
 from app.repositories.user import UserRepository
-from app.schemas.auth import AuthTokenResponse, LoginRequest, SignupRequest, UserPublic
+from app.schemas.auth import (
+    AuthTokenResponse,
+    EvalTokenRequest,
+    EvalTokenResponse,
+    LoginRequest,
+    SignupRequest,
+    UserPublic,
+)
 
 
 def to_user_public(user: User) -> UserPublic:
@@ -70,6 +77,22 @@ class AuthService:
         )
 
     @staticmethod
+    def issue_eval_token(db: Session, payload: EvalTokenRequest) -> EvalTokenResponse:
+        """Create a fresh evaluation user + allergens atomically and issue a bearer token."""
+        user = UserRepository.create_user(
+            db,
+            email=None,
+            password_hash=None,
+            is_eval=True,
+            city=payload.city,
+            diet=payload.diet,
+            allergens=list(payload.allergens),
+            default_budget=payload.budget,
+        )
+        token, _ = create_access_token(user.id, is_eval=True)
+        return EvalTokenResponse(token=token)
+
+    @staticmethod
     def login(db: Session, payload: LoginRequest) -> AuthTokenResponse:
         user = UserRepository.get_by_email(db, payload.email)
         if (
@@ -89,3 +112,19 @@ class AuthService:
             expires_in=expires_in,
             user=to_user_public(user),
         )
+
+    @staticmethod
+    def issue_eval_token(db: Session, payload: EvalTokenRequest) -> EvalTokenResponse:
+        """Create a fresh evaluation user + allergens atomically and issue a bearer token."""
+        user = UserRepository.create_user(
+            db,
+            email=None,
+            password_hash=None,
+            is_eval=True,
+            city=payload.city,
+            diet=payload.diet,
+            allergens=list(payload.allergens),
+            default_budget=payload.budget,
+        )
+        token, _ = create_access_token(user.id, is_eval=True)
+        return EvalTokenResponse(token=token)
