@@ -85,18 +85,18 @@ class UserRepository:
         any stale checkout confirmation tokens without introducing a hard
         dependency on unimplemented cart tables here.
         """
-        for field, value in updates.items():
-            setattr(user, field, value)
-
-        if allergens is not None:
-            user.allergens.clear()
-            db.flush()
-            user.allergens = [UserAllergen(allergen=a) for a in allergens]
-
-        if on_profile_changed is not None:
-            on_profile_changed(db, user.id)
-
         try:
+            for field, value in updates.items():
+                setattr(user, field, value)
+
+            if allergens is not None:
+                user.allergens.clear()
+                db.flush()
+                user.allergens = [UserAllergen(allergen=a) for a in allergens]
+
+            if on_profile_changed is not None:
+                on_profile_changed(db, user.id)
+
             db.commit()
         except Exception:
             db.rollback()
