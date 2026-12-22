@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     # Configurable high-value approval policy (disabled by default until verified)
     high_value_confirmation_enabled: bool = False
     high_value_threshold_inr: int = Field(default=2000, ge=0)
+    checkout_confirmation_ttl_seconds: int = Field(default=600, gt=0)
 
     # Documented ETA estimation assumptions
     eta_average_speed_kmh: float = Field(default=25.0, gt=0)
