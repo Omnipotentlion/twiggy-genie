@@ -1,16 +1,13 @@
-"""Minimal FastAPI entrypoint for M1.1 (health endpoint only)."""
+"""FastAPI application entrypoint for Twiggy Genie Commerce API."""
 
 from fastapi import FastAPI
-from sqlalchemy import text
 
-from app.core.db import engine
+from app.api.catalog import router as catalog_router
 
-app = FastAPI(title="Twiggy Genie Commerce API", version="0.1.0-m1.1")
+app = FastAPI(
+    title="Twiggy Genie Commerce API",
+    version="0.2.0-m1.2",
+    description="Read-only catalog REST API for Twiggy Genie (M1.2).",
+)
 
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    """Liveness and database connectivity check."""
-    with engine.connect() as conn:
-        conn.execute(text("SELECT 1"))
-    return {"status": "ok", "database": "reachable"}
+app.include_router(catalog_router)
