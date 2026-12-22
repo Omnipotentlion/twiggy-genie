@@ -142,7 +142,7 @@ def test_login_success_and_generic_failures(created_user_ids):
     assert bad_pw.status_code == 401
     assert unknown.status_code == 401
     # Must not reveal whether the email exists
-    assert bad_pw.json()["detail"] == unknown.json()["detail"]
+    assert bad_pw.json()["error"] == unknown.json()["error"]
 
 
 # Helper test app using the real production get_current_user dependency

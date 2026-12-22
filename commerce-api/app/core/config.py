@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_DEFAULT_JWT_SECRET = "dev-only-insecure-secret-change-in-production-32bytes"
@@ -16,6 +16,20 @@ class Settings(BaseSettings):
     jwt_secret_key: str = _DEV_DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60
+
+    # Configurable zero-default commercial fee components (do not invent fees)
+    delivery_fee_inr: int = Field(default=0, ge=0)
+    platform_fee_inr: int = Field(default=0, ge=0)
+    tax_rate_bps: int = Field(default=0, ge=0, le=10_000)
+    discount_inr: int = Field(default=0, ge=0)
+
+    # Configurable high-value approval policy (disabled by default until verified)
+    high_value_confirmation_enabled: bool = False
+    high_value_threshold_inr: int = Field(default=2000, ge=0)
+
+    # Documented ETA estimation assumptions
+    eta_average_speed_kmh: float = Field(default=25.0, gt=0)
+    eta_min_travel_minutes: int = Field(default=5, ge=0)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),

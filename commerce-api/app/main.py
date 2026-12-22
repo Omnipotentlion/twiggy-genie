@@ -5,13 +5,18 @@ from fastapi import FastAPI
 from app.api.auth import router as auth_router
 from app.api.catalog import router as catalog_router
 from app.api.eval import router as eval_router
+from app.api.profile import router as profile_router
+from app.core.errors import register_exception_handlers
 
 app = FastAPI(
     title="Twiggy Genie Commerce API",
-    version="0.4.0-s2.3",
-    description="Catalog, authentication, and evaluation token REST API for Twiggy Genie.",
+    version="0.5.0-s3.2",
+    description="Catalog, authentication, profile, and guardrails API for Twiggy Genie.",
 )
+
+register_exception_handlers(app)
 
 app.include_router(catalog_router)
 app.include_router(auth_router)
 app.include_router(eval_router)
+app.include_router(profile_router)

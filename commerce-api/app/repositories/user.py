@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
 import uuid
 
 from sqlalchemy import func, select
@@ -59,6 +61,41 @@ class UserRepository:
         )
         user.allergens = [UserAllergen(allergen=a) for a in allergens]
         db.add(user)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        db.refresh(user)
+        return user
+
+    @staticmethod
+    def update_profile(
+        db: Session,
+        user: User,
+        *,
+        updates: dict[str, Any],
+        allergens: list[str] | None = None,
+        on_profile_changed: Callable[[Session, uuid.UUID], None] | None = None,
+    ) -> User:
+        """Persist validated profile updates atomically.
+
+        Integration point for S3.4+: pass `on_profile_changed` to bump the
+        user's active cart version inside the same transaction, invalidating
+        any stale checkout confirmation tokens without introducing a hard
+        dependency on unimplemented cart tables here.
+        """
+        for field, value in updates.items():
+            setattr(user, field, value)
+
+        if allergens is not None:
+            user.allergens.clear()
+            db.flush()
+            user.allergens = [UserAllergen(allergen=a) for a in allergens]
+
+        if on_profile_changed is not None:
+            on_profile_changed(db, user.id)
+
         try:
             db.commit()
         except Exception:
