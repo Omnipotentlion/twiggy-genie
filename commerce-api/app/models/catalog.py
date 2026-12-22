@@ -15,6 +15,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -93,6 +94,7 @@ class Dish(Base):
             "NOT jain_friendly OR veg_type = 'veg'",
             name="ck_dishes_jain_must_be_veg",
         ),
+        UniqueConstraint("id", "restaurant_id", name="uq_dishes_id_restaurant"),
         Index("ix_dishes_restaurant_id", "restaurant_id"),
         Index("ix_dishes_veg_type_jain", "veg_type", "jain_friendly"),
         Index("ix_dishes_price", "price"),
