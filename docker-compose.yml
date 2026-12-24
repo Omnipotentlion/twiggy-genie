@@ -17,5 +17,28 @@ services:
       timeout: 5s
       retries: 10
 
+  mcp-server:
+    build:
+      context: ./mcp-server
+      dockerfile: Dockerfile
+    container_name: twiggy-genie-mcp-server
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-insecure-secret-change-in-production-32bytes}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      COMMERCE_API_BASE_URL: ${COMMERCE_API_BASE_URL:-http://host.docker.internal:8000}
+      COMMERCE_API_TIMEOUT_SECONDS: ${COMMERCE_API_TIMEOUT_SECONDS:-15.0}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8001
+      MCP_PATH: /mcp
+    ports:
+      - "${MCP_PORT:-8001}:8001"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
