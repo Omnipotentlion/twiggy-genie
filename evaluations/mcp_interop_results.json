@@ -1,0 +1,129 @@
+{
+  "timestamp_utc": "2026-12-26T12:47:17.282435+00:00",
+  "mcp_url": "http://localhost:8001/mcp",
+  "client_sdk": "mcp==2.4.1",
+  "transport": "Streamable HTTP",
+  "tools_discovered": 8,
+  "discovered_tool_names": [
+    "add_to_cart",
+    "cancel_order",
+    "get_menu",
+    "place_order",
+    "preview_order",
+    "search_restaurants",
+    "track_order",
+    "view_cart"
+  ],
+  "tool_calls_attempted": 17,
+  "tool_calls_succeeded": 11,
+  "tool_calls_failed": 6,
+  "auth_failures_rejected": 4,
+  "cross_user_attempts_rejected": 3,
+  "confirmation_safety_checks_passed": 4,
+  "tool_results": [
+    {
+      "tool": "search_restaurants",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 543.51
+    },
+    {
+      "tool": "get_menu",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 202.38
+    },
+    {
+      "tool": "get_menu",
+      "ok": false,
+      "error_code": "VALIDATION_ERROR",
+      "latency_ms": 20.18
+    },
+    {
+      "tool": "add_to_cart",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 227.2
+    },
+    {
+      "tool": "view_cart",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 134.66
+    },
+    {
+      "tool": "preview_order",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 145.48
+    },
+    {
+      "tool": "place_order",
+      "ok": false,
+      "error_code": "CONFIRMATION_REQUIRED",
+      "latency_ms": 170.63
+    },
+    {
+      "tool": "add_to_cart",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 173.24
+    },
+    {
+      "tool": "place_order",
+      "ok": false,
+      "error_code": "CART_CHANGED",
+      "latency_ms": 131.6
+    },
+    {
+      "tool": "preview_order",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 135.97
+    },
+    {
+      "tool": "place_order",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 179.85
+    },
+    {
+      "tool": "place_order",
+      "ok": false,
+      "error_code": "CONFIRMATION_REPLAYED",
+      "latency_ms": 86.21
+    },
+    {
+      "tool": "track_order",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 84.35
+    },
+    {
+      "tool": "view_cart",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 154.64
+    },
+    {
+      "tool": "track_order",
+      "ok": false,
+      "error_code": "FORBIDDEN",
+      "latency_ms": 146.33
+    },
+    {
+      "tool": "cancel_order",
+      "ok": false,
+      "error_code": "FORBIDDEN",
+      "latency_ms": 104.73
+    },
+    {
+      "tool": "cancel_order",
+      "ok": true,
+      "error_code": null,
+      "latency_ms": 185.27
+    }
+  ],
+  "protocol_version": null,
+  "avg_tool_latency_ms": 166.25
+}

@@ -32,7 +32,10 @@ from app.schemas.order import (
     OrderPreviewOut,
 )
 from app.services.dietary import EMPTY_ALLERGEN_WARNING, validate_dish_for_user
-from app.services.eta import estimate_delivery_eta
+from app.services.eta import (
+    ensure_delivery_city_compatible,
+    estimate_delivery_eta,
+)
 from app.services.pricing import (
     calculate_fee_breakdown,
     ensure_approvals_satisfied,
@@ -202,7 +205,7 @@ def _evaluate_cart_for_checkout(
             "This restaurant is currently closed and cannot accept orders.",
             details={"restaurant_id": restaurant.id},
         )
-
+    ensure_delivery_city_compatible(user.city, restaurant.city)
     dish_ids = {item.dish_id for item in cart.items}
     dishes = db.scalars(select(Dish).where(Dish.id.in_(dish_ids))).all()
     dishes_by_id = {d.id: d for d in dishes}

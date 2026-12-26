@@ -1,4 +1,4 @@
-"""Delivery ETA estimation using prep time + Haversine travel estimate."""
+﻿"""Delivery ETA estimation using prep time + Haversine travel estimate."""
 
 from __future__ import annotations
 
@@ -20,6 +20,27 @@ CITY_CENTRE_FALLBACKS: dict[str, tuple[float, float]] = {
     "chennai": (13.0827, 80.2707),
     "pune": (18.5204, 73.8567),
 }
+def ensure_delivery_city_compatible(user_city: str,restaurant_city: str,) -> None:
+    """Reject delivery requests between incompatible cities."""
+    def normalize(city: str) -> str:
+        value = " ".join(city.strip().lower().split())
+        aliases = {
+            "new delhi": "delhi",
+        }
+        return aliases.get(value, value)
+
+    if normalize(user_city) != normalize(restaurant_city):
+        raise AppError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            ErrorCode.VALIDATION_ERROR,
+            "This restaurant does not deliver to your selected city.",
+            details={
+                "delivery_city": user_city,
+                "restaurant_city": restaurant_city,
+            },
+        )
+
+
 
 
 @dataclass(frozen=True)
