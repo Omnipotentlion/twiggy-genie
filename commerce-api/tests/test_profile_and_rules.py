@@ -313,32 +313,29 @@ def test_pricing_zero_defaults_and_approval_policies(monkeypatch):
     assert breakdown.discount_inr == 0
     assert breakdown.total_inr == 650
 
-    # Default: high-value threshold disabled, saved budget enforced separately
+    # M5 default: high-value threshold (> ₹2,000) enabled and enforced separately from saved budget
     eval_default = evaluate_order_approvals(total_inr=2500, saved_budget_inr=1000)
-    assert eval_default.high_value_enabled is False
-    assert eval_default.requires_high_value_approval is False
+    assert eval_default.high_value_enabled is True
+    assert eval_default.requires_high_value_approval is True
     assert eval_default.requires_budget_approval is True
 
     with pytest.raises(AppError) as budget_err:
         ensure_approvals_satisfied(eval_default, budget_approved=False, high_value_approved=False)
     assert budget_err.value.code == ErrorCode.BUDGET_CONFIRMATION_REQUIRED
 
-    # Once saved budget is approved, high-value check does not block when disabled
-    ensure_approvals_satisfied(eval_default, budget_approved=True, high_value_approved=False)
+    with pytest.raises(AppError) as hv_err:
+        ensure_approvals_satisfied(eval_default, budget_approved=True, high_value_approved=False)
+    assert hv_err.value.code == ErrorCode.HIGH_VALUE_APPROVAL_REQUIRED
 
-    # When configurable high-value flag is enabled, it enforces independently
-    monkeypatch.setenv("HIGH_VALUE_CONFIRMATION_ENABLED", "true")
-    monkeypatch.setenv("HIGH_VALUE_THRESHOLD_INR", "2000")
+    ensure_approvals_satisfied(eval_default, budget_approved=True, high_value_approved=True)
+
+    # When explicitly disabled via config, saved budget still enforces independently
+    monkeypatch.setenv("HIGH_VALUE_CONFIRMATION_ENABLED", "false")
     get_settings.cache_clear()
     try:
-        eval_hv = evaluate_order_approvals(total_inr=2500, saved_budget_inr=None)
-        assert eval_hv.requires_budget_approval is False
-        assert eval_hv.requires_high_value_approval is True
-
-        with pytest.raises(AppError) as hv_err:
-            ensure_approvals_satisfied(eval_hv, budget_approved=False, high_value_approved=False)
-        assert hv_err.value.code == ErrorCode.HIGH_VALUE_APPROVAL_REQUIRED
-
-        ensure_approvals_satisfied(eval_hv, budget_approved=False, high_value_approved=True)
+        eval_disabled = evaluate_order_approvals(total_inr=2500, saved_budget_inr=1000)
+        assert eval_disabled.high_value_enabled is False
+        assert eval_disabled.requires_high_value_approval is False
+        ensure_approvals_satisfied(eval_disabled, budget_approved=True, high_value_approved=False)
     finally:
         get_settings.cache_clear()

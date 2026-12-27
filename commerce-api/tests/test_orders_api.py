@@ -713,3 +713,114 @@ def test_place_order_rejects_allergen_metadata_change_after_preview(cleanup_regi
                 update(Dish).where(Dish.id == dish.id).values(allergens=orig_allergens)
             )
             db.commit()
+
+
+def test_operator_lifecycle_transitions_and_auth_enforcement(cleanup_registry):
+    _, dish = _find_dish()
+    _, customer_headers = _new_eval_user(cleanup_registry, budget=5000)
+    _, other_headers = _new_eval_user(cleanup_registry, budget=5000)
+    _add_dish_to_cart(customer_headers, dish.id, quantity=1)
+    tok = client.post("/api/orders/preview", headers=customer_headers).json()[
+        "confirmation_token"
+    ]
+    placed = client.post(
+        "/api/orders",
+        headers=customer_headers,
+        json={"confirmation_token": tok},
+    )
+    assert placed.status_code == 201
+    order_id = placed.json()["id"]
+    cleanup_registry["orders"].append(uuid.UUID(order_id))
+
+    op_key = get_settings().operator_api_key
+    op_headers = {"X-Operator-Key": op_key}
+
+    # Customer JWT or missing/wrong operator key cannot update order status
+    assert (
+        client.post(
+            f"/api/operator/orders/{order_id}/status",
+            headers=customer_headers,
+            json={"status": "ORDER_ACCEPTED"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            f"/api/operator/orders/{order_id}/status",
+            headers={"X-Operator-Key": "wrong-key"},
+            json={"status": "ORDER_ACCEPTED"},
+        ).status_code
+        == 403
+    )
+
+    # Reject invalid jump straight from PLACED -> DELIVERED
+    bad_jump = client.post(
+        f"/api/operator/orders/{order_id}/status",
+        headers=op_headers,
+        json={"status": "DELIVERED"},
+    )
+    assert bad_jump.status_code == 409
+    assert bad_jump.json()["error"]["code"] == ErrorCode.INVALID_ORDER_STATE
+
+    # Valid end-to-end progression
+    stages = [
+        ("ORDER_ACCEPTED", "Kitchen accepted the order."),
+        ("PREPARING", "Chef started preparing items."),
+        ("PACKED", "Sealed with tamper-evident label."),
+        ("READY_FOR_PICKUP", "Waiting at dispatch counter."),
+        ("OUT_FOR_DELIVERY", "Handed over to delivery executive."),
+        ("DELIVERED", "Delivered to customer door."),
+    ]
+    for target_status, note in stages:
+        resp = client.post(
+            f"/api/operator/orders/{order_id}/status",
+            headers=op_headers,
+            json={"status": target_status, "note": note},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == target_status
+        assert body["events"][-1]["to_status"] == target_status
+        assert body["events"][-1]["note"] == note
+        assert body["events"][-1]["created_at"]
+
+    # Terminal DELIVERED rejects further transitions and customer cancel
+    assert (
+        client.post(
+            f"/api/operator/orders/{order_id}/status",
+            headers=op_headers,
+            json={"status": "DELIVERY_FAILED"},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(f"/api/orders/{order_id}/cancel", headers=customer_headers).status_code
+        == 409
+    )
+    # Cross-user order tracking still forbidden
+    assert client.get(f"/api/orders/{order_id}", headers=other_headers).status_code == 403
+
+    # Also verify DELIVERY_FAILED terminal branch on a second order
+    _add_dish_to_cart(customer_headers, dish.id, quantity=1)
+    tok2 = client.post("/api/orders/preview", headers=customer_headers).json()[
+        "confirmation_token"
+    ]
+    oid2 = client.post(
+        "/api/orders", headers=customer_headers, json={"confirmation_token": tok2}
+    ).json()["id"]
+    cleanup_registry["orders"].append(uuid.UUID(oid2))
+    for st in ("ORDER_ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERY_FAILED"):
+        r = client.post(
+            f"/api/operator/orders/{oid2}/status",
+            headers=op_headers,
+            json={"status": st},
+        )
+        assert r.status_code == 200
+    assert (
+        client.post(
+            f"/api/operator/orders/{oid2}/status",
+            headers=op_headers,
+            json={"status": "DELIVERED"},
+        ).status_code
+        == 409
+    )

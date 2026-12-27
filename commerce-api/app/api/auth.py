@@ -5,8 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_bearer_token, get_current_user
 from app.core.db import get_db
-from app.schemas.auth import AuthTokenResponse, LoginRequest, SignupRequest
+from app.models.user import User
+from app.schemas.auth import AuthTokenResponse, LoginRequest, LogoutResponse, SignupRequest
 from app.services.auth import AuthService
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -38,3 +40,18 @@ def login(
 ) -> AuthTokenResponse:
     """Verify normalized email + password and return a signed bearer token."""
     return AuthService.login(db, payload)
+
+
+@router.post(
+    "/logout",
+    response_model=LogoutResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Revoke the active bearer token and terminate session",
+)
+def logout(
+    token: str = Depends(get_bearer_token),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LogoutResponse:
+    """Persist JWT jti in the revocation list so further calls fail with 401."""
+    return AuthService.logout(db, token, current_user)

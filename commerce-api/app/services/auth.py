@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import uuid
+
 from fastapi import HTTPException, status
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import create_access_token, hash_password, verify_password
-from app.models.user import User
+from app.core.security import (
+    TokenValidationError,
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
+from app.models.user import RevokedToken, User
 from app.repositories.user import UserRepository
 from app.schemas.auth import (
     AuthTokenResponse,
     EvalTokenRequest,
     EvalTokenResponse,
     LoginRequest,
+    LogoutResponse,
     SignupRequest,
     UserPublic,
 )
@@ -77,22 +88,6 @@ class AuthService:
         )
 
     @staticmethod
-    def issue_eval_token(db: Session, payload: EvalTokenRequest) -> EvalTokenResponse:
-        """Create a fresh evaluation user + allergens atomically and issue a bearer token."""
-        user = UserRepository.create_user(
-            db,
-            email=None,
-            password_hash=None,
-            is_eval=True,
-            city=payload.city,
-            diet=payload.diet,
-            allergens=list(payload.allergens),
-            default_budget=payload.budget,
-        )
-        token, _ = create_access_token(user.id, is_eval=True)
-        return EvalTokenResponse(token=token)
-
-    @staticmethod
     def login(db: Session, payload: LoginRequest) -> AuthTokenResponse:
         user = UserRepository.get_by_email(db, payload.email)
         if (
@@ -128,3 +123,32 @@ class AuthService:
         )
         token, _ = create_access_token(user.id, is_eval=True)
         return EvalTokenResponse(token=token)
+
+    @staticmethod
+    def logout(db: Session, token: str, user: User) -> LogoutResponse:
+        """Revoke the current access token so it cannot be reused after logout."""
+        try:
+            payload = decode_access_token(token)
+        except TokenValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired access token.",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
+
+        jti = str(payload.get("jti") or f"legacy-{uuid.uuid4()}")
+        exp_ts = payload.get("exp")
+        expires_at = (
+            datetime.fromtimestamp(int(exp_ts), tz=timezone.utc)
+            if isinstance(exp_ts, (int, float))
+            else datetime.now(timezone.utc)
+        )
+
+        stmt = (
+            pg_insert(RevokedToken)
+            .values(jti=jti, user_id=user.id, expires_at=expires_at)
+            .on_conflict_do_nothing(index_elements=["jti"])
+        )
+        db.execute(stmt)
+        db.commit()
+        return LogoutResponse()

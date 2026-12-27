@@ -86,3 +86,75 @@ class CancelOrderProxyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str | None = Field(default=None, max_length=300)
+
+
+class SignupProxyRequest(BaseModel):
+    """Customer registration forwarded to Commerce API /api/auth/signup."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=72)
+    city: str = Field(min_length=1, max_length=100)
+    diet: DietType
+    allergens: list[AllergenTag] = Field(default_factory=list)
+    delivery_address: str | None = Field(default=None, max_length=300)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    default_budget: int | None = Field(default=None, ge=0)
+
+
+class LoginProxyRequest(BaseModel):
+    """Customer login forwarded to Commerce API /api/auth/login."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class ProfileUpdateProxyRequest(BaseModel):
+    """Customer profile update forwarded to Commerce API PATCH /api/me."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    city: str | None = Field(default=None, min_length=1, max_length=100)
+    delivery_address: str | None = Field(default=None, max_length=300)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    diet: DietType | None = None
+    allergens: list[AllergenTag] | None = None
+    default_budget: int | None = Field(default=None, ge=0)
+
+
+class UpdateCartItemProxyRequest(BaseModel):
+    """Cart line quantity update forwarded to Commerce API PATCH /api/cart/items/{id}."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    quantity: int = Field(ge=1)
+
+
+OrderLifecycleStatus = Literal[
+    "PLACED",
+    "ACCEPTED",
+    "ORDER_PLACED",
+    "ORDER_ACCEPTED",
+    "PREPARING",
+    "PACKED",
+    "READY_FOR_PICKUP",
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+    "CANCELLED",
+    "REJECTED",
+    "DELIVERY_FAILED",
+]
+
+
+class OperatorStatusUpdateProxyRequest(BaseModel):
+    """Operator order status transition payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: OrderLifecycleStatus
+    note: str | None = Field(default=None, max_length=300)

@@ -36,10 +36,16 @@ from app.models.user import DIET_VOCABULARY
 ORDER_STATUSES: tuple[str, ...] = (
     "PLACED",
     "ACCEPTED",
+    "ORDER_PLACED",
+    "ORDER_ACCEPTED",
     "PREPARING",
+    "PACKED",
+    "READY_FOR_PICKUP",
     "OUT_FOR_DELIVERY",
     "DELIVERED",
     "CANCELLED",
+    "REJECTED",
+    "DELIVERY_FAILED",
 )
 
 _ORDER_STATUS_IN_SQL = ", ".join(f"'{s}'" for s in ORDER_STATUSES)

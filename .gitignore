@@ -125,3 +125,10 @@ temp/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local evaluation/debug artifacts
+intent3-debug.json
+intent3-debug.md
+m6-results.json
+m6-results.md
+evaluations/results/

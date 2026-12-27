@@ -12,6 +12,40 @@ export const ALLERGEN_OPTIONS = [
 
 export type AllergenTag = (typeof ALLERGEN_OPTIONS)[number];
 
+export interface UserPublic {
+  id: string;
+  email: string | null;
+  is_eval: boolean;
+  city: string;
+  delivery_address: string | null;
+  lat: number | null;
+  lng: number | null;
+  diet: DietType;
+  default_budget: number | null;
+  allergens: AllergenTag[];
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  user: UserPublic;
+}
+
+export type OrderStatus =
+  | "PLACED"
+  | "ACCEPTED"
+  | "ORDER_PLACED"
+  | "ORDER_ACCEPTED"
+  | "PREPARING"
+  | "PACKED"
+  | "READY_FOR_PICKUP"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED"
+  | "CANCELLED"
+  | "REJECTED"
+  | "DELIVERY_FAILED";
+
 export interface Restaurant {
   id: string;
   name: string;
@@ -79,6 +113,7 @@ export interface PendingPreview {
   restaurant_id: string;
   restaurant_name: string;
   restaurant_city: string;
+  item_count?: number;
   items: Array<{
     dish_id: string;
     dish_name: string;
@@ -119,7 +154,7 @@ export interface OrderData {
   restaurant_id: string;
   restaurant_name: string;
   restaurant_city: string;
-  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  status: OrderStatus;
   item_subtotal_inr: number;
   delivery_fee_inr: number;
   platform_fee_inr: number;
@@ -129,6 +164,8 @@ export interface OrderData {
   eta_minutes: number | null;
   eta_is_approximate: boolean;
   delivery_address: string | null;
+  diet_snapshot?: string;
+  allergens_snapshot?: string[];
   items: Array<{
     id: string;
     dish_id: string;
@@ -136,6 +173,9 @@ export interface OrderData {
     unit_price_inr: number;
     quantity: number;
     line_total_inr: number;
+    allergen_metadata_note?: string;
+    allergens?: string[];
+    veg_type?: "veg" | "egg" | "nonveg";
   }>;
   events: Array<{
     id: string;
@@ -144,7 +184,9 @@ export interface OrderData {
     note: string | null;
     created_at: string;
   }>;
+  allowed_next_statuses?: OrderStatus[];
   created_at: string;
+  updated_at?: string;
 }
 
 export interface ApiErrorPayload {

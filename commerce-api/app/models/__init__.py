@@ -11,7 +11,7 @@ from app.models.commerce import (
     OrderItem,
     canonical_customization_hash,
 )
-from app.models.user import DIET_VOCABULARY, User, UserAllergen
+from app.models.user import DIET_VOCABULARY, RevokedToken, User, UserAllergen
 
 __all__ = [
     "ALLERGEN_VOCABULARY",
@@ -25,6 +25,7 @@ __all__ = [
     "OrderEvent",
     "OrderItem",
     "Restaurant",
+    "RevokedToken",
     "User",
     "UserAllergen",
     "canonical_customization_hash",

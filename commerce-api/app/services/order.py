@@ -46,15 +46,27 @@ _LISTED_ALLERGEN_NOTE = (
     "Listed allergens reflect catalog metadata only; cross-contact safety is not guaranteed."
 )
 
-CANCELLABLE_ORDER_STATUSES: frozenset[str] = frozenset({"PLACED", "ACCEPTED"})
+CANCELLABLE_ORDER_STATUSES: frozenset[str] = frozenset(
+    {"PLACED", "ORDER_PLACED", "ACCEPTED", "ORDER_ACCEPTED"}
+)
+
+TERMINAL_ORDER_STATUSES: frozenset[str] = frozenset(
+    {"DELIVERED", "CANCELLED", "REJECTED", "DELIVERY_FAILED"}
+)
 
 ALLOWED_ORDER_TRANSITIONS: dict[str, frozenset[str]] = {
-    "PLACED": frozenset({"ACCEPTED", "CANCELLED"}),
-    "ACCEPTED": frozenset({"PREPARING", "CANCELLED"}),
-    "PREPARING": frozenset({"OUT_FOR_DELIVERY"}),
-    "OUT_FOR_DELIVERY": frozenset({"DELIVERED"}),
+    "PLACED": frozenset({"ACCEPTED", "ORDER_ACCEPTED", "CANCELLED", "REJECTED"}),
+    "ORDER_PLACED": frozenset({"ACCEPTED", "ORDER_ACCEPTED", "CANCELLED", "REJECTED"}),
+    "ACCEPTED": frozenset({"PREPARING", "CANCELLED", "REJECTED"}),
+    "ORDER_ACCEPTED": frozenset({"PREPARING", "CANCELLED", "REJECTED"}),
+    "PREPARING": frozenset({"PACKED", "READY_FOR_PICKUP", "OUT_FOR_DELIVERY"}),
+    "PACKED": frozenset({"READY_FOR_PICKUP", "OUT_FOR_DELIVERY"}),
+    "READY_FOR_PICKUP": frozenset({"OUT_FOR_DELIVERY"}),
+    "OUT_FOR_DELIVERY": frozenset({"DELIVERED", "DELIVERY_FAILED"}),
     "DELIVERED": frozenset(),
     "CANCELLED": frozenset(),
+    "REJECTED": frozenset(),
+    "DELIVERY_FAILED": frozenset(),
 }
 
 
@@ -723,10 +735,119 @@ class OrderService:
         ).one()
 
     @staticmethod
+    def list_orders_for_operator(
+        db: Session,
+        *,
+        status_filter: str | None = None,
+        limit: int = 50,
+    ) -> list[Order]:
+        stmt = select(Order).options(selectinload(Order.items), selectinload(Order.events))
+        if status_filter:
+            stmt = stmt.where(Order.status == status_filter)
+        stmt = stmt.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit)
+        return list(db.scalars(stmt).all())
+
+    @staticmethod
+    def get_order_by_id(db: Session, order_id: uuid.UUID) -> Order:
+        order = db.scalar(
+            select(Order)
+            .options(selectinload(Order.items), selectinload(Order.events))
+            .where(Order.id == order_id)
+        )
+        if order is None:
+            raise AppError(
+                status.HTTP_404_NOT_FOUND,
+                ErrorCode.NOT_FOUND,
+                "Order not found.",
+                details={"order_id": str(order_id)},
+            )
+        return order
+
+    @staticmethod
+    def transition_order_status(
+        db: Session,
+        order_id: uuid.UUID,
+        *,
+        target_status: str,
+        note: str | None = None,
+    ) -> Order:
+        """Advance an order along valid lifecycle states (operator-only).
+
+        Records explicit OrderEvent audit row with backend timestamp.
+        Rejects invalid/backward/terminal transitions with 409 INVALID_ORDER_STATE.
+        """
+        order = db.scalar(
+            select(Order)
+            .where(Order.id == order_id)
+            .with_for_update()
+        )
+        if order is None:
+            raise AppError(
+                status.HTTP_404_NOT_FOUND,
+                ErrorCode.NOT_FOUND,
+                "Order not found.",
+                details={"order_id": str(order_id)},
+            )
+
+        allowed_targets = ALLOWED_ORDER_TRANSITIONS.get(order.status, frozenset())
+        if target_status not in allowed_targets:
+            raise AppError(
+                status.HTTP_409_CONFLICT,
+                ErrorCode.INVALID_ORDER_STATE,
+                f"Cannot transition order from '{order.status}' to '{target_status}'.",
+                details={
+                    "order_id": str(order.id),
+                    "current_status": order.status,
+                    "requested_status": target_status,
+                    "allowed_next_statuses": sorted(allowed_targets),
+                },
+            )
+
+        previous_status = order.status
+        order.status = target_status
+        clean_note = (
+            note.strip()
+            if note and note.strip()
+            else f"Status updated from {previous_status} to {target_status}."
+        )
+        db.add(
+            OrderEvent(
+                order_id=order.id,
+                from_status=previous_status,
+                to_status=target_status,
+                note=clean_note,
+            )
+        )
+        db.flush()
+
+        return db.scalars(
+            select(Order)
+            .options(selectinload(Order.items), selectinload(Order.events))
+            .where(Order.id == order.id)
+        ).one()
+
+    @staticmethod
     def build_order_out(order: Order) -> OrderOut:
         """Serialize an Order ORM instance into OrderOut using immutable snapshots."""
         sorted_items = sorted(order.items, key=lambda i: (i.dish_id, str(i.id)))
         sorted_events = sorted(order.events, key=lambda e: (e.created_at, str(e.id)))
+        preferred_order = [
+            "ORDER_ACCEPTED",
+            "ACCEPTED",
+            "PREPARING",
+            "PACKED",
+            "READY_FOR_PICKUP",
+            "OUT_FOR_DELIVERY",
+            "DELIVERED",
+            "REJECTED",
+            "CANCELLED",
+            "DELIVERY_FAILED",
+        ]
+        allowed_set = ALLOWED_ORDER_TRANSITIONS.get(order.status, frozenset())
+        ordered_allowed = [s for s in preferred_order if s in allowed_set]
+        for extra in sorted(allowed_set):
+            if extra not in ordered_allowed:
+                ordered_allowed.append(extra)
         return OrderOut(
             id=order.id,
             restaurant_id=order.restaurant_id,
@@ -770,6 +891,7 @@ class OrderService:
                 )
                 for ev in sorted_events
             ],
+            allowed_next_statuses=ordered_allowed,  # type: ignore[arg-type]
             created_at=order.created_at,
             updated_at=order.updated_at,
         )

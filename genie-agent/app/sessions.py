@@ -148,6 +148,13 @@ class SessionStore:
                 return None
             return session.pending_previews.get(preview_id)
 
+    def revoke_user_sessions(self, user_id: str) -> None:
+        """Drop all active chat sessions and unconsumed previews for a logged-out user."""
+        with self._lock:
+            owned = [sid for sid, s in self._sessions.items() if s.user_id == user_id]
+            for sid in owned:
+                del self._sessions[sid]
+
     def mark_preview_consumed(self, preview: PendingPreview) -> None:
         with self._lock:
             preview.consumed = True

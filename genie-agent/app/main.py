@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -21,6 +21,11 @@ from app.schemas import (
     ConfirmOrderRequest,
     EvalTokenProxyRequest,
     EvalTokenProxyResponse,
+    LoginProxyRequest,
+    OperatorStatusUpdateProxyRequest,
+    ProfileUpdateProxyRequest,
+    SignupProxyRequest,
+    UpdateCartItemProxyRequest,
 )
 
 settings = get_settings()
@@ -34,8 +39,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Operator-Key"],
 )
 
 orchestrator = GenieAgentOrchestrator()
@@ -59,6 +64,35 @@ def health() -> dict[str, Any]:
     }
 
 
+async def _proxy_commerce(
+    method: str,
+    path: str,
+    *,
+    bearer_token: str | None = None,
+    json_body: dict[str, Any] | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    url = f"{settings.commerce_api_base_url.rstrip('/')}{path}"
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if bearer_token:
+        headers["Authorization"] = f"Bearer {bearer_token}"
+    if extra_headers:
+        headers.update(extra_headers)
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.request(method, url, headers=headers, json=json_body)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "UPSTREAM_UNAVAILABLE",
+                "message": "Unable to reach Commerce API.",
+            },
+        ) from exc
+    data = resp.json() if resp.content else {}
+    return JSONResponse(status_code=resp.status_code, content=data)
+
+
 @app.post("/api/agent/eval-token", response_model=EvalTokenProxyResponse)
 async def create_eval_token(payload: EvalTokenProxyRequest) -> EvalTokenProxyResponse:
     """Bootstrap an evaluation session via Commerce API POST /api/eval/token."""
@@ -75,6 +109,63 @@ async def create_eval_token(payload: EvalTokenProxyRequest) -> EvalTokenProxyRes
     if not resp.is_success:
         return JSONResponse(status_code=resp.status_code, content=resp.json())  # type: ignore[return-value]
     return EvalTokenProxyResponse(**resp.json())
+
+
+@app.post("/api/agent/auth/signup")
+async def auth_signup(payload: SignupProxyRequest) -> JSONResponse:
+    """Register a customer account via Commerce API."""
+    return await _proxy_commerce(
+        "POST",
+        "/api/auth/signup",
+        json_body=payload.model_dump(exclude_none=True),
+    )
+
+
+@app.post("/api/agent/auth/login")
+async def auth_login(payload: LoginProxyRequest) -> JSONResponse:
+    """Authenticate an existing customer via Commerce API."""
+    return await _proxy_commerce(
+        "POST",
+        "/api/auth/login",
+        json_body=payload.model_dump(),
+    )
+
+
+@app.post("/api/agent/auth/logout")
+async def auth_logout(
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+) -> JSONResponse:
+    """Revoke the customer bearer token in Commerce API and clear local agent sessions."""
+    orchestrator.sessions.revoke_user_sessions(principal.user_id)
+    return await _proxy_commerce(
+        "POST",
+        "/api/auth/logout",
+        bearer_token=principal.bearer_token,
+    )
+
+
+@app.get("/api/agent/me")
+async def get_profile(
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+) -> JSONResponse:
+    return await _proxy_commerce(
+        "GET",
+        "/api/me",
+        bearer_token=principal.bearer_token,
+    )
+
+
+@app.patch("/api/agent/me")
+async def update_profile(
+    payload: ProfileUpdateProxyRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+) -> JSONResponse:
+    return await _proxy_commerce(
+        "PATCH",
+        "/api/me",
+        bearer_token=principal.bearer_token,
+        json_body=payload.model_dump(exclude_unset=True),
+    )
 
 
 @app.get("/api/agent/tools")
@@ -128,6 +219,9 @@ async def search_restaurants(
     search: str | None = Query(default=None),
     cuisine: str | None = Query(default=None),
     open_only: bool | None = Query(default=None),
+    min_rating: float | None = Query(default=None, ge=0, le=5),
+    max_rating: float | None = Query(default=None, ge=0, le=5),
+    price_band: int | None = Query(default=None, ge=1, le=4),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=50),
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
@@ -140,6 +234,9 @@ async def search_restaurants(
             "search": search,
             "cuisine": cuisine,
             "open_only": open_only,
+            "min_rating": min_rating,
+            "max_rating": max_rating,
+            "price_band": price_band,
             "page": page,
             "page_size": page_size,
         },
@@ -193,6 +290,94 @@ async def add_cart_item(
         payload.model_dump(exclude_none=True),
     )
     return _mcp_result_response(result)
+
+
+@app.patch("/api/agent/cart/items/{item_id}")
+async def update_cart_item_quantity(
+    item_id: str,
+    payload: UpdateCartItemProxyRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+) -> JSONResponse:
+    return await _proxy_commerce(
+        "PATCH",
+        f"/api/cart/items/{item_id}",
+        bearer_token=principal.bearer_token,
+        json_body=payload.model_dump(),
+    )
+
+
+@app.delete("/api/agent/cart/items/{item_id}")
+async def remove_cart_item(
+    item_id: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+) -> JSONResponse:
+    return await _proxy_commerce(
+        "DELETE",
+        f"/api/cart/items/{item_id}",
+        bearer_token=principal.bearer_token,
+    )
+
+
+@app.delete("/api/agent/cart")
+async def clear_cart(
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+) -> JSONResponse:
+    return await _proxy_commerce(
+        "DELETE",
+        "/api/cart",
+        bearer_token=principal.bearer_token,
+    )
+
+
+@app.get("/api/agent/orders")
+async def list_orders(
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+) -> JSONResponse:
+    return await _proxy_commerce(
+        "GET",
+        "/api/orders",
+        bearer_token=principal.bearer_token,
+    )
+
+
+@app.post("/api/agent/operator/orders/{order_id}/status")
+async def operator_transition_order(
+    order_id: str,
+    payload: OperatorStatusUpdateProxyRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    x_operator_key: str | None = Header(default=None, alias="X-Operator-Key"),
+) -> JSONResponse:
+    """Advance an order lifecycle status via authenticated operator endpoint.
+
+    Never exposes OPERATOR_API_KEY to the browser. In non-production demo mode,
+    verifies the caller owns the order before using the server-side demo key.
+    """
+    if x_operator_key and x_operator_key.strip():
+        op_key = x_operator_key.strip()
+    elif settings.app_env.lower() != "production":
+        ownership_check = await _proxy_commerce(
+            "GET",
+            f"/api/orders/{order_id}",
+            bearer_token=principal.bearer_token,
+        )
+        if ownership_check.status_code != 200:
+            return ownership_check
+        op_key = settings.operator_api_key
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "FORBIDDEN",
+                "message": "Explicit operator credentials are required in production.",
+            },
+        )
+
+    return await _proxy_commerce(
+        "POST",
+        f"/api/operator/orders/{order_id}/status",
+        json_body=payload.model_dump(exclude_none=True),
+        extra_headers={"X-Operator-Key": op_key},
+    )
 
 
 @app.post("/api/agent/preview-order")

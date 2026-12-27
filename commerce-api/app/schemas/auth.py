@@ -131,3 +131,9 @@ class EvalTokenResponse(BaseModel):
     """Exact S2.3 evaluation-token response contract (token only)."""
 
     token: str
+
+
+class LogoutResponse(BaseModel):
+    """Logout acknowledgement response."""
+
+    status: Literal["logged_out"] = "logged_out"

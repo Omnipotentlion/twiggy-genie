@@ -21,16 +21,17 @@ class Settings(BaseSettings):
 
     # Commerce API (used ONLY for /api/eval/token & auth bootstrap)
     commerce_api_base_url: str = "http://localhost:8000"
+    operator_api_key: str = "dev-operator-key-change-in-production"
 
     # Gemini API (server-side secret only)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-helium"
-    gemini_model_priority: str = "gemini-helium,gemini-4-hydrogen,gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model_priority: str = "gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-helium"
     gemini_max_retries: int = Field(default=2, ge=0, le=5)
-    gemini_retry_base_seconds: float = Field(default=0.5, gt=0)
+    gemini_retry_base_seconds: float = Field(default=1.5, gt=0)
 
     # Orchestration & session limits
-    agent_max_tool_rounds: int = Field(default=5, ge=1, le=10)
+    agent_max_tool_rounds: int = Field(default=8, ge=1, le=10)
     session_ttl_seconds: int = Field(default=3600, gt=0)
     session_max_messages: int = Field(default=40, ge=4, le=200)
 

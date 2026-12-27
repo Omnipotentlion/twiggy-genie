@@ -13,10 +13,16 @@ from app.schemas.catalog import VegType
 OrderStatus = Literal[
     "PLACED",
     "ACCEPTED",
+    "ORDER_PLACED",
+    "ORDER_ACCEPTED",
     "PREPARING",
+    "PACKED",
+    "READY_FOR_PICKUP",
     "OUT_FOR_DELIVERY",
     "DELIVERED",
     "CANCELLED",
+    "REJECTED",
+    "DELIVERY_FAILED",
 ]
 
 
@@ -82,6 +88,15 @@ class CancelOrderRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=300)
 
 
+class TransitionOrderStatusRequest(BaseModel):
+    """Authenticated operator request payload to advance an order lifecycle state."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: OrderStatus
+    note: str | None = Field(default=None, max_length=300)
+
+
 class OrderItemOut(BaseModel):
     """Immutable line item snapshot on a placed order."""
 
@@ -132,5 +147,6 @@ class OrderOut(BaseModel):
     allergens_snapshot: list[str]
     items: list[OrderItemOut]
     events: list[OrderEventOut]
+    allowed_next_statuses: list[OrderStatus] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime

@@ -241,3 +241,43 @@ def test_shared_dependency_resolves_eval_user_without_separate_auth_path(created
     assert resp.status_code == 200
     assert resp.json()["principal_id"] == str(eval_uid)
     assert resp.json()["is_eval"] is True
+
+
+def test_logout_revokes_token_immediately(created_user_ids):
+    email = _unique_email("logout")
+    signup = client.post(
+        "/api/auth/signup",
+        json={
+            "email": email,
+            "password": "LogoutPass123!",
+            "city": "Bengaluru",
+            "diet": "veg",
+        },
+    )
+    assert signup.status_code == 201
+    uid = uuid.UUID(signup.json()["user"]["id"])
+    created_user_ids.append(uid)
+    token = signup.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Valid before logout
+    assert client.get("/api/me", headers=headers).status_code == 200
+
+    # Logout succeeds
+    lo = client.post("/api/auth/logout", headers=headers)
+    assert lo.status_code == 200
+    assert lo.json() == {"status": "logged_out"}
+
+    # Token is now rejected on protected routes and repeat logout
+    assert client.get("/api/me", headers=headers).status_code == 401
+    assert client.get("/api/cart", headers=headers).status_code == 401
+    assert client.post("/api/auth/logout", headers=headers).status_code == 401
+
+    # Fresh login issues a new usable token
+    relogin = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": "LogoutPass123!"},
+    )
+    assert relogin.status_code == 200
+    new_headers = {"Authorization": f"Bearer {relogin.json()['access_token']}"}
+    assert client.get("/api/me", headers=new_headers).status_code == 200

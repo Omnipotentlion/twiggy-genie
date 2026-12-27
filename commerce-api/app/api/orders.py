@@ -4,21 +4,24 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_operator
 from app.core.db import get_db
 from app.models.user import User
 from app.schemas.order import (
     CancelOrderRequest,
     OrderOut,
     OrderPreviewOut,
+    OrderStatus,
     PlaceOrderRequest,
+    TransitionOrderStatusRequest,
 )
 from app.services.order import OrderService
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
+operator_router = APIRouter(prefix="/api/operator/orders", tags=["Operator Orders"])
 
 
 @router.post(
@@ -119,6 +122,68 @@ def cancel_order(
             current_user,
             order_id,
             reason=payload.reason if payload is not None else None,
+        )
+        result = OrderService.build_order_out(order)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return result
+
+
+@operator_router.get(
+    "",
+    response_model=list[OrderOut],
+    status_code=status.HTTP_200_OK,
+    summary="List recent orders for authenticated restaurant/delivery operators",
+)
+def operator_list_orders(
+    status_filter: OrderStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    _operator: str = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> list[OrderOut]:
+    """Authenticated operator endpoint to inspect orders across the lifecycle."""
+    orders = OrderService.list_orders_for_operator(
+        db, status_filter=status_filter, limit=limit
+    )
+    return [OrderService.build_order_out(o) for o in orders]
+
+
+@operator_router.get(
+    "/{order_id}",
+    response_model=OrderOut,
+    status_code=status.HTTP_200_OK,
+    summary="Inspect single order details as an authenticated operator",
+)
+def operator_get_order(
+    order_id: uuid.UUID,
+    _operator: str = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> OrderOut:
+    order = OrderService.get_order_by_id(db, order_id)
+    return OrderService.build_order_out(order)
+
+
+@operator_router.post(
+    "/{order_id}/status",
+    response_model=OrderOut,
+    status_code=status.HTTP_200_OK,
+    summary="Advance order status with operator authentication",
+)
+def operator_transition_order_status(
+    order_id: uuid.UUID,
+    payload: TransitionOrderStatusRequest,
+    _operator: str = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> OrderOut:
+    """Transition an order to its next valid lifecycle stage and record timestamp."""
+    try:
+        order = OrderService.transition_order_status(
+            db,
+            order_id,
+            target_status=payload.status,
+            note=payload.note,
         )
         result = OrderService.build_order_out(order)
         db.commit()
